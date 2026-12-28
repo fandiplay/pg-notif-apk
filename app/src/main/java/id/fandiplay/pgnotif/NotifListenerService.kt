@@ -30,6 +30,7 @@ class NotifListenerService : NotificationListenerService() {
             return
         }
 
+        Prefs.log(this, "Notif $pkg Rp$amount: ${title.take(60)} | ${text.take(120)}")
         val payload = JSONObject()
             .put("package", pkg)
             .put("title", title)

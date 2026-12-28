@@ -24,7 +24,8 @@ class HeartbeatService : Service() {
             Thread {
                 val payload = JSONObject().put("ts", System.currentTimeMillis()).toString()
                 val (ok, info) = Sender.post(this@HeartbeatService, "/api/heartbeat", payload)
-                if (!ok) Prefs.log(this@HeartbeatService, "Heartbeat gagal: $info")
+                if (ok) Prefs.log(this@HeartbeatService, "Heartbeat OK")
+                else Prefs.log(this@HeartbeatService, "Heartbeat gagal: $info")
             }.start()
             handler.postDelayed(this, 5 * 60_000L)
         }
@@ -52,12 +53,16 @@ class HeartbeatService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         handler.removeCallbacks(beat)
         handler.post(beat)
-        Prefs.log(this, "Heartbeat dimulai")
+        if (!running) {
+            running = true
+            Prefs.log(this, "Heartbeat dimulai")
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(beat)
+        running = false
         Prefs.log(this, "Heartbeat berhenti")
         super.onDestroy()
     }
@@ -66,5 +71,6 @@ class HeartbeatService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "pgnotif"
+        @Volatile private var running = false
     }
 }
