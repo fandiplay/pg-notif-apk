@@ -34,11 +34,11 @@ class HeartbeatService : Service() {
     override fun onCreate() {
         super.onCreate()
         val channel = NotificationChannel(
-            CHANNEL_ID, "PG Notif Listener", NotificationManager.IMPORTANCE_LOW
+            CHANNEL_ID, "QNCheck", NotificationManager.IMPORTANCE_LOW
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("PG Notif Listener aktif")
+            .setContentTitle("QNCheck aktif")
             .setContentText("Memantau notifikasi pembayaran")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
-        root.addView(TextView(this).apply { text = "PG Notif Listener"; textSize = 22f })
+        root.addView(TextView(this).apply { text = "QNCheck"; textSize = 22f })
         status = TextView(this).apply { textSize = 15f; setPadding(0, 16, 0, 0) }
         root.addView(status)
 
