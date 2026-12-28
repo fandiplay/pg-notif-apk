@@ -30,6 +30,12 @@ class NotifListenerService : NotificationListenerService() {
             return
         }
 
+        if (isNonPayment("$title $text")) {
+            Prefs.log(this, "Bukan pembayaran masuk, tidak dikirim: ${title.take(60)} | ${text.take(120)}")
+            Prefs.addHistory(this, Prefs.HistoryEntry(amount, title, text, sbn.postTime, "Tidak dikirim", false))
+            return
+        }
+
         Prefs.log(this, "Notif $pkg Rp$amount: ${title.take(60)} | ${text.take(120)}")
         val payload = JSONObject()
             .put("package", pkg)
@@ -42,18 +48,39 @@ class NotifListenerService : NotificationListenerService() {
         Thread {
             // Retry anything that failed earlier first, then this one.
             for (queued in Prefs.drainQueue(this)) sendOrRequeue(queued)
-            sendOrRequeue(payload)
+            sendOrRequeue(payload, amount, title, text, sbn.postTime)
         }.start()
     }
 
-    private fun sendOrRequeue(payload: String) {
+    private fun sendOrRequeue(
+        payload: String,
+        amount: Long = 0,
+        title: String = "",
+        text: String = "",
+        time: Long = 0
+    ) {
         val (ok, info) = Sender.post(this, "/api/webhook/notification", payload)
         if (ok) {
             Prefs.log(this, "Terkirim ke server: $info")
+            if (amount > 0) Prefs.addHistory(
+                this, Prefs.HistoryEntry(amount, title, text, time, "Terkirim", true)
+            )
         } else {
             Prefs.enqueue(this, payload)
             Prefs.log(this, "Gagal kirim ($info), masuk antrean retry")
+            if (amount > 0) Prefs.addHistory(
+                this, Prefs.HistoryEntry(amount, title, text, time, "Antrean retry", true)
+            )
         }
+    }
+
+    /** Withdrawals, refunds and promos mention Rp too, but are not incoming payments. */
+    private fun isNonPayment(text: String): Boolean {
+        val t = text.lowercase()
+        return listOf(
+            "pencairan", "penarikan", "withdraw", "refund", "pengembalian dana",
+            "promo", "cashback", "voucher", "saldo anda berkurang", "pembayaran berhasil ke"
+        ).any { it in t }
     }
 
     companion object {

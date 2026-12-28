@@ -2,6 +2,7 @@ package id.fandiplay.pgnotif
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,4 +59,46 @@ object Prefs {
 
     fun logText(ctx: Context): String =
         ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("log", "")!!
+
+    // ---- payment history shown on the home screen, newest first, capped ----
+    data class HistoryEntry(
+        val amount: Long,
+        val title: String,
+        val text: String,
+        val time: Long,
+        val status: String,
+        val payment: Boolean
+    )
+
+    fun addHistory(ctx: Context, entry: HistoryEntry) {
+        val prefs = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("history", "[]"))
+        val obj = JSONObject()
+            .put("amount", entry.amount)
+            .put("title", entry.title)
+            .put("text", entry.text)
+            .put("time", entry.time)
+            .put("status", entry.status)
+            .put("payment", entry.payment)
+        val out = JSONArray()
+        out.put(obj)
+        for (i in 0 until minOf(arr.length(), 99)) out.put(arr.getJSONObject(i))
+        prefs.edit().putString("history", out.toString()).apply()
+    }
+
+    fun history(ctx: Context): List<HistoryEntry> {
+        val prefs = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("history", "[]"))
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            HistoryEntry(
+                amount = o.optLong("amount"),
+                title = o.optString("title"),
+                text = o.optString("text"),
+                time = o.optLong("time"),
+                status = o.optString("status"),
+                payment = o.optBoolean("payment", true)
+            )
+        }
+    }
 }

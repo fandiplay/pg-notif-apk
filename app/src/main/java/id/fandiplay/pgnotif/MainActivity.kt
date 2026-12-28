@@ -2,11 +2,18 @@ package id.fandiplay.pgnotif
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -14,18 +21,64 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 /**
- * Setup screen only: server URL + secret + watched packages, the two system
- * switches that actually matter (notification access, battery whitelist),
- * heartbeat start/stop, a test send, and a visible log.
+ * QNCheck home (listener status, today's caught total, payment history)
+ * plus a settings page (connection inputs, system switches, heartbeat,
+ * test send, log). Modern minimalist fintech style, framework views only.
  */
 class MainActivity : Activity() {
+    private lateinit var statusPill: TextView
+    private lateinit var totalToday: TextView
+    private lateinit var totalSub: TextView
+    private lateinit var historyBox: LinearLayout
+    private lateinit var homePage: LinearLayout
+    private lateinit var settingsPage: LinearLayout
+    private lateinit var navHome: TextView
+    private lateinit var navSettings: TextView
     private lateinit var status: TextView
     private lateinit var logView: TextView
     private lateinit var urlInput: EditText
     private lateinit var secretInput: EditText
     private lateinit var packagesInput: EditText
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
+
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = s
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    private fun lp(
+        width: Int = ViewGroup.LayoutParams.MATCH_PARENT,
+        height: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        top: Int = 0, bottom: Int = 0, left: Int = 0, right: Int = 0, weight: Float = 0f
+    ): LinearLayout.LayoutParams = LinearLayout.LayoutParams(width, height, weight).apply {
+        setMargins(dp(left), dp(top), dp(right), dp(bottom))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,51 +88,200 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
+            setBackgroundColor(Color.parseColor("#F2F4F7"))
         }
-        fun label(text: String) = TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            setPadding(0, 32, 0, 8)
-        }
-        fun input(hint: String, value: String, password: Boolean = false) = EditText(this).apply {
-            this.hint = hint
-            setText(value)
-            if (password) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+
+        homePage = buildHome()
+        settingsPage = buildSettings()
+        settingsPage.visibility = View.GONE
+
+        val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
+            val stack = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            stack.addView(homePage)
+            stack.addView(settingsPage)
+            addView(stack)
         }
-        fun button(text: String, action: () -> Unit) = Button(this).apply {
-            this.text = text
-            setOnClickListener { action() }
+        root.addView(scroll)
+        root.addView(buildBottomNav())
+        setContentView(root)
+    }
+
+    private fun buildHome(): LinearLayout {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(26), dp(22), dp(28))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#0E1626"),
+                    Color.parseColor("#16203A"),
+                    Color.parseColor("#5E1220")
+                )
+            ).apply {
+                cornerRadii = floatArrayOf(
+                    0f, 0f, 0f, 0f,
+                    dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat()
+                )
+            }
         }
+        statusPill = text("●  Listener aktif", 13f, Color.WHITE, bold = true).apply {
+            background = rounded(Color.parseColor("#33FFFFFF"), 999)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            layoutParams = lp(width = ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        header.addView(statusPill)
+        header.addView(text("Tertangkap hari ini", 14f, Color.parseColor("#C7CEDD")).apply {
+            layoutParams = lp(top = 22)
+        })
+        totalToday = text("Rp0", 40f, Color.WHITE, bold = true)
+        header.addView(totalToday)
+        totalSub = text("Belum ada pembayaran hari ini", 13f, Color.parseColor("#C7CEDD"))
+        header.addView(totalSub)
+        page.addView(header)
 
-        root.addView(TextView(this).apply { text = "QNCheck"; textSize = 22f })
-        status = TextView(this).apply { textSize = 15f; setPadding(0, 16, 0, 0) }
-        root.addView(status)
+        page.addView(text("Riwayat", 17f, Color.parseColor("#141A26"), bold = true).apply {
+            setPadding(dp(22), dp(20), dp(22), dp(4))
+        })
+        historyBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(20))
+        }
+        page.addView(historyBox)
+        return page
+    }
 
-        root.addView(label("URL server pg-notif-web (https://… atau http://127.0.0.1:3300 untuk Termux lokal)"))
+    private fun historyCard(e: Prefs.HistoryEntry): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(Color.WHITE, 20)
+            elevation = dp(2).toFloat()
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = lp(bottom = 12)
+        }
+        val icon = text(
+            if (e.payment) "↙" else "🔔", 20f,
+            if (e.payment) Color.parseColor("#1E7B34") else Color.parseColor("#667085"),
+            bold = true
+        ).apply {
+            gravity = Gravity.CENTER
+            background = rounded(
+                Color.parseColor(if (e.payment) "#DDF3E2" else "#E8EBF0"), 14
+            )
+            layoutParams = lp(width = dp(48), height = dp(48), right = 12)
+        }
+        card.addView(icon)
+
+        val middle = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp(width = 0, weight = 1f)
+        }
+        middle.addView(
+            text(
+                if (e.payment) formatRupiah(e.amount) else "Bukan pembayaran masuk",
+                16f, Color.parseColor("#141A26"), bold = true
+            )
+        )
+        val whenText = SimpleDateFormat("d MMM, HH.mm", Locale("id", "ID"))
+            .format(Date(e.time))
+        middle.addView(text(whenText, 12f, Color.parseColor("#667085")).apply {
+            layoutParams = lp(top = 3)
+        })
+        val desc = listOf(e.title, e.text).filter { it.isNotBlank() }.joinToString("\n")
+        if (desc.isNotBlank()) {
+            middle.addView(text(desc, 12f, Color.parseColor("#667085")).apply {
+                layoutParams = lp(top = 2)
+                maxLines = 3
+            })
+        }
+        card.addView(middle)
+
+        val sent = e.status == "Terkirim"
+        val badge = text(
+            e.status, 11f,
+            Color.parseColor(if (sent) "#1E7B34" else "#667085"), bold = true
+        ).apply {
+            background = rounded(
+                Color.parseColor(if (sent) "#DDF3E2" else "#E8EBF0"), 999
+            )
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            layoutParams = lp(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 8)
+        }
+        card.addView(badge)
+        return card
+    }
+
+    private fun buildSettings(): LinearLayout {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+        }
+        page.addView(text("Pengaturan", 24f, Color.parseColor("#141A26"), bold = true))
+        status = text("", 14f, Color.parseColor("#344054"), bold = true).apply {
+            layoutParams = lp(top = 8, bottom = 8)
+        }
+        page.addView(status)
+
+        fun label(s: String) = text(s, 13f, Color.parseColor("#344054"), bold = true).apply {
+            layoutParams = lp(top = 16, bottom = 6)
+        }
+        fun input(hint: String, value: String, password: Boolean = false) =
+            EditText(this).apply {
+                this.hint = hint
+                setText(value)
+                textSize = 15f
+                if (password) inputType =
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                background = rounded(Color.WHITE, 14, Color.parseColor("#D0D5DD"))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                layoutParams = lp()
+            }
+        fun button(s: String, primary: Boolean = false, action: () -> Unit) =
+            Button(this).apply {
+                text = s
+                textSize = 15f
+                isAllCaps = false
+                setTextColor(if (primary) Color.WHITE else Color.parseColor("#141A26"))
+                background = if (primary) rounded(Color.parseColor("#D92D20"), 14)
+                else rounded(Color.WHITE, 14, Color.parseColor("#D0D5DD"))
+                layoutParams = lp(top = 10)
+                setOnClickListener { action() }
+            }
+
+        page.addView(label("URL server pg-notif-web"))
         urlInput = input("http://127.0.0.1:3300", Prefs.serverUrl(this))
-        root.addView(urlInput)
+        page.addView(urlInput)
+        page.addView(text(
+            "https://… atau http://127.0.0.1:3300 untuk Termux lokal",
+            12f, Color.parseColor("#667085")
+        ).apply { layoutParams = lp(top = 4) })
 
-        root.addView(label("WEBHOOK_SECRET (sama persis dengan .env server)"))
+        page.addView(label("WEBHOOK_SECRET (sama persis dengan .env server)"))
         secretInput = input("secret", Prefs.secret(this), password = true)
-        root.addView(secretInput)
+        page.addView(secretInput)
 
-        root.addView(label("Package yang dipantau (pisah koma)"))
+        page.addView(label("Package yang dipantau (pisah koma)"))
         packagesInput = input("id.dana,com.shopee.id", Prefs.packages(this).joinToString(","))
-        root.addView(packagesInput)
+        page.addView(packagesInput)
 
-        root.addView(button("Simpan pengaturan") {
-            Prefs.save(this, urlInput.text.toString(), secretInput.text.toString(), packagesInput.text.toString())
+        page.addView(button("Simpan pengaturan", primary = true) {
+            Prefs.save(
+                this, urlInput.text.toString(),
+                secretInput.text.toString(), packagesInput.text.toString()
+            )
             Prefs.log(this, "Pengaturan disimpan")
             refresh()
         })
-        root.addView(button("1. Izinkan akses notifikasi") {
+        page.addView(button("1. Izinkan akses notifikasi") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
-        root.addView(button("2. Whitelist battery saver") {
+        page.addView(button("2. Whitelist battery saver") {
             startActivity(
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -87,16 +289,17 @@ class MainActivity : Activity() {
                 )
             )
         })
-        root.addView(button("Mulai heartbeat") {
+        page.addView(button("Mulai heartbeat") {
             val intent = Intent(this, HeartbeatService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+            else startService(intent)
             refresh()
         })
-        root.addView(button("Stop heartbeat") {
+        page.addView(button("Stop heartbeat") {
             stopService(Intent(this, HeartbeatService::class.java))
             refresh()
         })
-        root.addView(button("Tes kirim ke server") {
+        page.addView(button("Tes kirim ke server") {
             Thread {
                 for (queued in Prefs.drainQueue(this)) {
                     val (ok, info) = Sender.post(this, "/api/webhook/notification", queued)
@@ -110,22 +313,116 @@ class MainActivity : Activity() {
             }.start()
         })
 
-        root.addView(label("Log"))
-        logView = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE }
-        root.addView(logView)
+        page.addView(label("Log"))
+        val logScroll = ScrollView(this).apply {
+            background = rounded(Color.WHITE, 14, Color.parseColor("#D0D5DD"))
+            layoutParams = lp(height = dp(240))
+            logView = TextView(this@MainActivity).apply {
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#344054"))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }
+            addView(logView)
+        }
+        page.addView(logScroll)
+        return page
+    }
 
-        setContentView(ScrollView(this).apply { addView(root) })
+    private fun buildBottomNav(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(8).toFloat()
+            setPadding(dp(16), dp(10), dp(16), dp(14))
+        }
+        fun navItem(label: String, onTap: () -> Unit): TextView =
+            text(label, 15f, Color.parseColor("#667085"), bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                layoutParams = lp(width = 0, weight = 1f)
+                setOnClickListener { onTap() }
+            }
+        navHome = navItem("Beranda") { showPage(home = true) }
+        navSettings = navItem("Pengaturan") { showPage(home = false) }
+        bar.addView(navHome)
+        bar.addView(navSettings)
+        showPage(home = true)
+        return bar
+    }
+
+    private fun showPage(home: Boolean) {
+        if (!::homePage.isInitialized) return
+        homePage.visibility = if (home) View.VISIBLE else View.GONE
+        settingsPage.visibility = if (home) View.GONE else View.VISIBLE
+        if (::navHome.isInitialized) {
+            navHome.setTextColor(Color.parseColor(if (home) "#D92D20" else "#667085"))
+            navSettings.setTextColor(Color.parseColor(if (home) "#667085" else "#D92D20"))
+        }
+        refresh()
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    private fun formatRupiah(amount: Long): String {
+        val digits = amount.toString()
+        val sb = StringBuilder("Rp")
+        for ((i, c) in digits.withIndex()) {
+            if (i > 0 && (digits.length - i) % 3 == 0) sb.append('.')
+            sb.append(c)
+        }
+        return sb.toString()
     }
 
     private fun refresh() {
-        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+        if (!::statusPill.isInitialized) return
+        val enabled = Settings.Secure.getString(
+            contentResolver, "enabled_notification_listeners"
+        ) ?: ""
         val listenerOn = enabled.contains(packageName)
-        status.text = if (listenerOn) "Status: listener AKTIF ✅" else "Status: listener BELUM diizinkan ❌"
+        statusPill.text = if (listenerOn) "●  Listener aktif" else "●  Listener belum diizinkan"
+        status.text = if (listenerOn) "Status: listener AKTIF ✅"
+        else "Status: listener BELUM diizinkan ❌"
         logView.text = Prefs.logText(this).ifEmpty { "(belum ada log)" }
+
+        val startOfDay = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val history = Prefs.history(this)
+        val todaySent = history.filter {
+            it.payment && it.status == "Terkirim" && it.time >= startOfDay
+        }
+        totalToday.text = formatRupiah(todaySent.sumOf { it.amount })
+        totalSub.text = when {
+            todaySent.isEmpty() -> "Belum ada pembayaran hari ini"
+            else -> "${todaySent.size} pembayaran, semua sudah terkirim"
+        }
+
+        historyBox.removeAllViews()
+        if (history.isEmpty()) {
+            historyBox.addView(
+                text(
+                    "Belum ada notifikasi tertangkap.\nPembayaran masuk akan muncul di sini.",
+                    14f, Color.parseColor("#667085")
+                ).apply {
+                    background = rounded(Color.WHITE, 20)
+                    setPadding(dp(18), dp(18), dp(18), dp(18))
+                }
+            )
+        } else {
+            for (entry in history) historyBox.addView(historyCard(entry))
+        }
     }
 }
