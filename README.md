@@ -25,7 +25,13 @@ Tanpa dependency eksternal: murni Android framework, Kotlin, minSdk 26.
 ## Build APK
 
 Tidak perlu Android Studio. Setiap push ke `main` menjalankan GitHub
-Actions (`.github/workflows/build-apk.yml`):
+Actions (`.github/workflows/build-apk.yml`).
+
+> Catatan: file workflow itu harus ditambahkan manual sekali oleh pemilik
+> repo (GitHub → Add file → Create new file → nama
+> `.github/workflows/build-apk.yml`), karena aplikasi yang mem-push repo
+> ini tidak punya izin `workflows` dari GitHub. Isi filenya ada di riwayat
+> chat / salinan lokal proyek.
 
 1. Buka tab **Actions** repo ini → run terakhir → unduh artifact
    `pg-notif-apk-debug`.
