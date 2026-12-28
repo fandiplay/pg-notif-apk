@@ -42,7 +42,9 @@ Gradle tidak di-commit (file biner), CI yang men-generate-nya.
 
 ## Setup di HP penerima
 
-1. Isi URL server pg-notif-web (wajib HTTPS) + `WEBHOOK_SECRET` yang sama
+1. Isi URL server pg-notif-web (HTTPS, atau `http://127.0.0.1:3300` kalau
+   servernya jalan lokal di Termux HP yang sama — cleartext hanya diizinkan
+   ke localhost) + `WEBHOOK_SECRET` yang sama
    persis dengan `.env` server + package aplikasi penerima QRIS kamu.
    **Package harus sesuai QRIS-nya**: DANA `id.dana`, Shopee `com.shopee.id`.
    Salah package = notifikasi asli tidak akan pernah terkirim.

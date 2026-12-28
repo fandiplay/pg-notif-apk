@@ -59,8 +59,8 @@ class MainActivity : Activity() {
         status = TextView(this).apply { textSize = 15f; setPadding(0, 16, 0, 0) }
         root.addView(status)
 
-        root.addView(label("URL server pg-notif-web (https://…)"))
-        urlInput = input("https://pay.contoh.com", Prefs.serverUrl(this))
+        root.addView(label("URL server pg-notif-web (https://… atau http://127.0.0.1:3300 untuk Termux lokal)"))
+        urlInput = input("http://127.0.0.1:3300", Prefs.serverUrl(this))
         root.addView(urlInput)
 
         root.addView(label("WEBHOOK_SECRET (sama persis dengan .env server)"))
