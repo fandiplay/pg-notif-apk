@@ -1,6 +1,6 @@
 # pg-notif-apk
 
-Aplikasi Android pendamping [pg-notif-web](https://github.com/fandiplay/pg-notif-web):
+Aplikasi Android pendamping [pg-notif-web](https://github.com/fandiplay/pg-check-web):
 memantau notifikasi e-wallet di HP penerima pembayaran, lalu meneruskan
 nominalnya ke server untuk dicocokkan dengan order berkode unik.
 
