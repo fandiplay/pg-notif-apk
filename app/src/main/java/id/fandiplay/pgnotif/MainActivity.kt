@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var navSettings: TextView
     private lateinit var status: TextView
     private lateinit var logView: TextView
+    private lateinit var logScroll: ScrollView
     private lateinit var urlInput: EditText
     private lateinit var secretInput: EditText
     private lateinit var packagesInput: EditText
@@ -404,20 +405,50 @@ class MainActivity : Activity() {
         page.addView(testAmount)
         page.addView(testSend)
 
-        page.addView(label("Log"))
-        val logScroll = ScrollView(this).apply {
+        page.addView(label("Log (ketuk untuk layar penuh)"))
+        logScroll = ScrollView(this).apply {
             background = rounded(Color.WHITE, 14, Color.parseColor("#D0D5DD"))
-            layoutParams = lp(height = dp(240))
+            layoutParams = lp(height = dp(340))
+            isVerticalScrollBarEnabled = true
+            // Nested inside the page ScrollView: claim the touch so the log
+            // itself scrolls instead of the whole settings page.
+            setOnTouchListener { v, event ->
+                v.parent.requestDisallowInterceptTouchEvent(true)
+                false
+            }
             logView = TextView(this@MainActivity).apply {
                 textSize = 12f
                 typeface = Typeface.MONOSPACE
                 setTextColor(Color.parseColor("#344054"))
                 setPadding(dp(12), dp(12), dp(12), dp(12))
+                setTextIsSelectable(true)
+                setOnClickListener { showFullLog() }
             }
             addView(logView)
         }
         page.addView(logScroll)
         return page
+    }
+
+    private fun showFullLog() {
+        val full = TextView(this).apply {
+            text = Prefs.logText(this@MainActivity).ifEmpty { "(belum ada log)" }
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val scroll = ScrollView(this).apply { addView(full) }
+        AlertDialog.Builder(this)
+            .setTitle("Log lengkap")
+            .setView(scroll)
+            .setPositiveButton("Tutup", null)
+            .setNeutralButton("Salin") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("QNCheck log", full.text))
+            }
+            .show()
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun buildBottomNav(): View {
@@ -484,6 +515,7 @@ class MainActivity : Activity() {
         status.text = if (listenerOn) "Status: listener AKTIF ✅"
         else "Status: listener BELUM diizinkan ❌"
         logView.text = Prefs.logText(this).ifEmpty { "(belum ada log)" }
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
 
         val startOfDay = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
