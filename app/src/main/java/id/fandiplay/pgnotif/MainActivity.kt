@@ -1,6 +1,7 @@
 package id.fandiplay.pgnotif
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -19,6 +20,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -312,6 +314,95 @@ class MainActivity : Activity() {
                 runOnUiThread { refresh() }
             }.start()
         })
+
+        // --- Mode uji coba: kirim konfirmasi saldo manual ke server ---
+        page.addView(label("Mode uji coba konfirmasi saldo"))
+        page.addView(text(
+            "Untuk pengujian tanpa transfer uang beneran. Masukkan nominal persis " +
+                "total transaksi + kode unik (contoh: 1 + 22 = 23), server akan " +
+                "mencocokkannya seperti notifikasi pembayaran asli.",
+            12f, Color.parseColor("#667085")
+        ).apply { layoutParams = lp(top = 4) })
+        val testSwitch = Switch(this).apply {
+            text = "Aktifkan mode uji coba"
+            textSize = 15f
+            isChecked = false
+            layoutParams = lp(top = 10)
+        }
+        val testAmount = input("Nominal total + kode unik, contoh: 23", "").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isEnabled = false
+        }
+        val testSend = button("Kirim konfirmasi uji coba", primary = true) {
+            val amount = testAmount.text.toString().trim().toLongOrNull()
+            if (amount == null || amount <= 0) {
+                Prefs.log(this, "Uji coba batal: nominal tidak valid")
+                refresh()
+                return@button
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Kirim konfirmasi uji coba?")
+                .setMessage(
+                    "Server akan menerima konfirmasi saldo Rp$amount seolah-olah " +
+                        "pembayaran asli masuk. Order pending dengan total persis " +
+                        "Rp$amount akan ditandai LUNAS. Lanjutkan?"
+                )
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Ya, kirim") { _, _ ->
+                    Thread {
+                        val pkg = Prefs.packages(this).firstOrNull() ?: "id.dana"
+                        val payload = JSONObject()
+                            .put("package", pkg)
+                            .put("title", "UJI COBA QNCheck")
+                            .put("text", "Konfirmasi uji coba Rp$amount")
+                            .put("amount", amount)
+                            .put("posted_at", System.currentTimeMillis())
+                            .toString()
+                        val (ok, info) = Sender.post(this, "/api/webhook/notification", payload)
+                        Prefs.log(this, "Uji coba Rp$amount: $info")
+                        Prefs.addHistory(
+                            this,
+                            Prefs.HistoryEntry(
+                                amount, "UJI COBA QNCheck", "Konfirmasi uji coba Rp$amount",
+                                System.currentTimeMillis(),
+                                if (ok) "Terkirim" else "Tidak dikirim", true
+                            )
+                        )
+                        runOnUiThread { refresh() }
+                    }.start()
+                }
+                .show()
+        }.apply { isEnabled = false; alpha = 0.5f }
+        testSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                AlertDialog.Builder(this)
+                    .setTitle("Aktifkan mode uji coba?")
+                    .setMessage(
+                        "Mode ini bisa menandai order sebagai LUNAS tanpa uang " +
+                            "beneran masuk. Hanya untuk pengujian. Matikan lagi " +
+                            "setelah selesai. Setuju?"
+                    )
+                    .setNegativeButton("Tidak") { _, _ -> testSwitch.isChecked = false }
+                    .setOnCancelListener { testSwitch.isChecked = false }
+                    .setPositiveButton("Setuju, aktifkan") { _, _ ->
+                        testAmount.isEnabled = true
+                        testSend.isEnabled = true
+                        testSend.alpha = 1f
+                        Prefs.log(this, "Mode uji coba DIAKTIFKAN")
+                        refresh()
+                    }
+                    .show()
+            } else {
+                testAmount.isEnabled = false
+                testSend.isEnabled = false
+                testSend.alpha = 0.5f
+                Prefs.log(this, "Mode uji coba dimatikan")
+                refresh()
+            }
+        }
+        page.addView(testSwitch)
+        page.addView(testAmount)
+        page.addView(testSend)
 
         page.addView(label("Log"))
         val logScroll = ScrollView(this).apply {
