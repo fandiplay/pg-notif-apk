@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var secretInput: EditText
     private lateinit var packagesInput: EditText
+    private var lastLogText: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -448,7 +449,7 @@ class MainActivity : Activity() {
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("QNCheck log", full.text))
             }
             .show()
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        scroll.post { scroll.scrollTo(0, full.height) }
     }
 
     private fun buildBottomNav(): View {
@@ -514,8 +515,18 @@ class MainActivity : Activity() {
         statusPill.text = if (listenerOn) "●  Listener aktif" else "●  Listener belum diizinkan"
         status.text = if (listenerOn) "Status: listener AKTIF ✅"
         else "Status: listener BELUM diizinkan ❌"
-        logView.text = Prefs.logText(this).ifEmpty { "(belum ada log)" }
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        // Jangan fullScroll(FOCUS_DOWN): itu merebut fokus tiap refresh 3 detik
+        // dan menyeret halaman Pengaturan ke kotak log. Gulir isi log saja,
+        // hanya saat teksnya berubah, tanpa menyentuh fokus/scroll halaman.
+        val logText = Prefs.logText(this).ifEmpty { "(belum ada log)" }
+        if (logText != lastLogText) {
+            lastLogText = logText
+            logView.text = logText
+            logScroll.post {
+                val child = logScroll.getChildAt(0)
+                if (child != null) logScroll.scrollTo(0, child.height)
+            }
+        }
 
         val startOfDay = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
